@@ -807,7 +807,7 @@
           <select id="deckLangInput">
             <option value="zh-HK">香港粵語</option>
             <option value="zh-CN">普通話</option>
-            <option value="en-GB">英式英語</option>
+            <option value="en-GB">英式英語（女聲）</option>
           </select>
         </div>
       </div>
@@ -849,7 +849,7 @@
     const ALLOWED_LANGS = [
       { code: "zh-HK", label: "香港粵語" },
       { code: "zh-CN", label: "普通話" },
-      { code: "en-GB", label: "英式英語" }
+      { code: "en-GB", label: "英式英語（女聲）" }
     ];
 
     const WORD_DICTIONARY = {
@@ -973,13 +973,21 @@
     let fallbackHighlightTimers = [];
     let currentActiveSyllableIndex = -1;
 
+    function isFemaleEnGbVoice(voice) {
+      if (!voice) return false;
+      const lang = (voice.lang || "").toLowerCase();
+      if (!lang.startsWith("en-gb") && !lang.startsWith("en_gb")) return false;
+      const name = (voice.name || "").toLowerCase();
+      return /\bfemale\b|女聲|woman|girl|kate|serena|martha|libby|sonia|hazel|stephanie|fiona|amy|emma|susan|moira/.test(name);
+    }
+
     function isMaleEnGbVoice(voice) {
       if (!voice) return false;
       const lang = (voice.lang || "").toLowerCase();
-      if (!lang.startsWith("en-gb")) return false;
+      if (!lang.startsWith("en-gb") && !lang.startsWith("en_gb")) return false;
       const name = (voice.name || "").toLowerCase();
-      if (/\bfemale\b|女聲|woman|girl/.test(name)) return false;
-      return /\bmale\b|男聲|\bman\b|\bboy\b|daniel|oliver|arthur|george|ryan|thomas|harry/.test(name);
+      if (isFemaleEnGbVoice(voice)) return false;
+      return /\bmale\b|男聲|\bman\b|\bboy\b|daniel|oliver|arthur|george|ryan|thomas|harry|malcolm|alfie|jamie/.test(name);
     }
 
     function shuffleArray(list) {
@@ -1062,7 +1070,7 @@
         ? `已選範圍：${deck.name}（共 ${deck.words.length} 題，題目隨機排列）`
         : "請選擇默書範圍";
       document.getElementById("readyModeNote").textContent = englishOnly
-        ? "英文默書只提供鍵盤打字輸入，朗讀語音限英式英語且題目隨機；按「默書」後即進入默書模式。"
+        ? "英文默書只提供鍵盤打字輸入，朗讀語音限英式英語女聲且題目隨機；按「默書」後即進入默書模式。"
         : "題目順序隨機排列；按「默書」後即進入默書模式，作答期間將鎖定切換詞庫與其他功能。";
     }
 
@@ -1976,6 +1984,22 @@
       return voices[idx] || voices[0] || { voice: null, langCode: normalizeAllowedLang(deck ? deck.lang : "zh-HK") };
     }
 
+    function applyUtteranceVoiceSettings(utter, selected, fallbackLang, rate) {
+      if (selected) {
+        if (selected.voice) utter.voice = selected.voice;
+        utter.lang = selected.langCode;
+        if (selected.langCode === "en-GB" && (!selected.voice || !isFemaleEnGbVoice(selected.voice))) {
+          utter.pitch = 1.12;
+        }
+      } else {
+        utter.lang = fallbackLang;
+        if (fallbackLang === "en-GB") {
+          utter.pitch = 1.12;
+        }
+      }
+      utter.rate = rate;
+    }
+
     function speakSelectedWord(rate = 0.85, repeat = 1) {
       if (!("speechSynthesis" in window)) {
         alert("此瀏覽器不支援語音朗讀功能");
@@ -1998,6 +2022,7 @@
 
       const selected = getVoiceForCurrentContext(deck, word);
       const isEnglishWord = hasEnglishLetters(word);
+      const fallbackLang = isEnglishWord ? "en-GB" : normalizeAllowedLang(deck.lang);
       const allChunks = getEnglishPhoneticChunks(word);
       const phoneticChunks = allChunks.filter(c => c.phonetic);
       const statusEl = document.getElementById("selectedWordStatus");
@@ -2026,13 +2051,7 @@
 
       for (let i = 0; i < repeat; i++) {
         const utter = new SpeechSynthesisUtterance(word);
-        if (selected) {
-          if (selected.voice) utter.voice = selected.voice;
-          utter.lang = selected.langCode;
-        } else {
-          utter.lang = isEnglishWord ? "en-GB" : normalizeAllowedLang(deck.lang);
-        }
-        utter.rate = rate;
+        applyUtteranceVoiceSettings(utter, selected, fallbackLang, rate);
 
         utter.onstart = () => {
           if (seq !== activeSpeechSeq) return;
@@ -2146,9 +2165,11 @@
       voices = [];
 
       ALLOWED_LANGS.forEach(item => {
-        let matched = allVoices.filter(v => v.lang.toLowerCase() === item.code.toLowerCase());
+        let matched = allVoices.filter(v => v.lang.replace("_", "-").toLowerCase() === item.code.toLowerCase());
         if (item.code === "en-GB") {
-          matched = matched.filter(v => !isMaleEnGbVoice(v));
+          const explicitFemale = matched.filter(v => isFemaleEnGbVoice(v));
+          const nonMale = matched.filter(v => !isMaleEnGbVoice(v));
+          matched = explicitFemale.length > 0 ? explicitFemale : nonMale;
         }
 
         if (matched.length > 0) {
@@ -2207,13 +2228,7 @@
 
       for (let i = 0; i < repeat; i++) {
         const utter = new SpeechSynthesisUtterance(word);
-        if (selected) {
-          if (selected.voice) utter.voice = selected.voice;
-          utter.lang = selected.langCode;
-        } else {
-          utter.lang = fallbackLang;
-        }
-        utter.rate = rate;
+        applyUtteranceVoiceSettings(utter, selected, fallbackLang, rate);
         window.speechSynthesis.speak(utter);
       }
     }
